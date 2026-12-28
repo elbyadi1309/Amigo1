@@ -1,0 +1,105 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened global primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 3 && val.size() <= 254 && val == request.auth.token.email;
+    }
+
+    function isValidOptionalPostalAddress(data) {
+      return !('postalAddress' in data) ||
+        (data.postalAddress is string && data.postalAddress.size() <= 240);
+    }
+
+    // Validation blueprint synchronized verbatim with firebase-blueprint.json
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'phone', 'postalCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'postalCode', 'postalAddress', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidEmail(data.email)
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 100
+        && data.phone is string
+        && data.phone.size() >= 6
+        && data.phone.size() <= 32
+        && data.phone.matches('^[0-9+()\\s\\-]+$')
+        && data.postalCode is string
+        && data.postalCode.size() >= 3
+        && data.postalCode.size() <= 16
+        && data.postalCode.matches('^[a-zA-Z0-9\\s\\-]+$')
+        && isValidOptionalPostalAddress(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Isolated PII collection for signed-in user personal profile
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId)
+        && docId == 'profile'
+        && isVerifiedUser()
+        && isOwner(userId);
+
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && docId == 'profile'
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && docId == 'profile'
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && (
+          // Action: Update personal contact details
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'postalCode', 'postalAddress', 'updatedAt'])
+        )
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+  }
+}

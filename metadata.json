@@ -1,0 +1,6 @@
+{
+  "name": "AMIGO1",
+  "description": "AMIGO1 is a bilingual (Arabic & French) personal assistant workspace powered by Gemini for managing personal notes, administrative documents (Impôts, CAF, Mutuelle, Voiture, Santé), and custom organizational sections.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
